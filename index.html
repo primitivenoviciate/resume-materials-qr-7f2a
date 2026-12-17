@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>求职佐证材料</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, "Microsoft YaHei", sans-serif;
+      color: #1f2933;
+      background: #f3f6fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 520px); padding: 28px; background: white; border-radius: 16px; box-shadow: 0 8px 32px #1f29331a; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { color: #596779; line-height: 1.65; }
+    label { display: block; margin: 20px 0 8px; font-weight: 600; }
+    input, button { width: 100%; min-height: 46px; border-radius: 8px; font: inherit; }
+    input { border: 1px solid #cbd5e1; padding: 10px 12px; }
+    button { margin-top: 12px; border: 0; color: white; background: #245b91; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: wait; }
+    #status { min-height: 24px; margin-bottom: 0; }
+    iframe { display: none; width: 100%; height: 80vh; border: 0; border-radius: 10px; background: white; }
+    body.unlocked { display: block; padding: 0; }
+    body.unlocked main { width: 100%; padding: 12px; border-radius: 0; box-shadow: none; }
+    body.unlocked main > :not(iframe) { display: none; }
+    body.unlocked iframe { display: block; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>求职佐证材料</h1>
+    <p>此页面受密码保护。请向材料提供者索取访问密码。</p>
+    <form id="unlock">
+      <label for="password">访问密码</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button id="submit" type="submit">查看材料</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <iframe id="content" title="求职佐证材料" sandbox="allow-scripts"></iframe>
+  </main>
+  <script>
+    const form = document.getElementById("unlock");
+    const passwordInput = document.getElementById("password");
+    const button = document.getElementById("submit");
+    const status = document.getElementById("status");
+    const frame = document.getElementById("content");
+
+    function decodeBase64(value) {
+      const binary = atob(value);
+      return Uint8Array.from(binary, char => char.charCodeAt(0));
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      button.disabled = true;
+      status.textContent = "正在验证密码…";
+      try {
+        const response = await fetch("./payload.json", { cache: "no-store" });
+        if (!response.ok) throw new Error("材料暂时无法读取。");
+        const payload = await response.json();
+        const keyMaterial = await crypto.subtle.importKey(
+          "raw",
+          new TextEncoder().encode(passwordInput.value),
+          "PBKDF2",
+          false,
+          ["deriveKey"]
+        );
+        const key = await crypto.subtle.deriveKey(
+          {
+            name: "PBKDF2",
+            salt: decodeBase64(payload.salt),
+            iterations: 600000,
+            hash: "SHA-256"
+          },
+          keyMaterial,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["decrypt"]
+        );
+        const plaintext = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: decodeBase64(payload.iv) },
+          key,
+          decodeBase64(payload.ciphertext)
+        );
+        frame.srcdoc = new TextDecoder().decode(plaintext);
+        document.body.classList.add("unlocked");
+        passwordInput.value = "";
+      } catch {
+        status.textContent = "密码错误，或材料暂时无法读取。";
+        passwordInput.value = "";
+        button.disabled = false;
+        passwordInput.focus();
+      }
+    });
+  </script>
+</body>
+</html>
